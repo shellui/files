@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@shellui/sdk':
-        specifier: 0.8.1
-        version: 0.8.1(react@19.3.1)
+        specifier: 0.8.6
+        version: 0.8.6(react@19.3.1)
       dompurify:
         specifier: ^3.4.18
         version: 3.5.0
@@ -329,8 +329,8 @@ packages:
   '@rolldown/pluginutils@1.1.1':
     resolution: {integrity: sha512-glFIJDvLNDtJhT9qrMFWLPbvS+skxgt4L0K8Ei2YtnhPysAJnsI7nyxSJxKj4ADeKX0OLjC4ntRkwpLOoS3rwA==}
 
-  '@shellui/sdk@0.8.1':
-    resolution: {integrity: sha512-+rbJ3Viu4UrmfPBOqFhTLTSMuAJlu0oBOVvYWP8dFDD5VANiRX2ata/rkzmsK+X2Q4vojWxj3esL1f23JVeG5Q==}
+  '@shellui/sdk@0.8.6':
+    resolution: {integrity: sha512-7/MGIYupGXtBkL92H+aQyZb9ddGBiu7VV1pZNbeJvFYzRK93jEn9AI4PinOhnMzHn5sGgLvgq15MqhLqujNGog==}
     peerDependencies:
       react: '>=18'
     peerDependenciesMeta:
@@ -1497,7 +1497,7 @@ snapshots:
 
   '@rolldown/pluginutils@1.1.1': {}
 
-  '@shellui/sdk@0.8.1(react@19.3.1)':
+  '@shellui/sdk@0.8.6(react@19.3.1)':
     dependencies:
       roarr: 7.21.7
     optionalDependencies:
