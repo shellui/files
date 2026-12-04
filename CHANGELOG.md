@@ -19,6 +19,14 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 See for sample https://raw.githubusercontent.com/favoloso/conventional-changelog-emoji/master/CHANGELOG.md
 -->
 
+## [Unreleased]
+
+### Security
+
+- **Parent origin:** `shellui.init()` runs only when the parent origin is allowlisted. The published host allows `https://admin.shellui.com`, `https://dashboard.shellui.com`, and `https://playground.shellui.com`. The Docker image also allows exact `FRAME_ANCESTORS` origins. A missing or unknown parent shows the standalone notice.
+- **Upload names:** Upload skips a file name that rename already rejects, and shows the invalid file name message.
+- **CI:** Actions are pinned to commit SHAs. The gitleaks archive checksum is checked before the scan runs. CI installs `@shellui/sdk` from the registry and does not check out the shellui repository.
+
 ## [0.3.1] - 2026-12-01
 
 ### Security

@@ -46,6 +46,7 @@ import {
 import { isFolderItem, toDragPayload } from '@/lib/fileSelection';
 import { subscribeFilesListChanged } from '@/lib/filesEvents';
 import { isValidFileName, isValidFolderName, joinPath } from '@/lib/format';
+import { uploadAcceptedFiles } from '@/lib/uploadFiles';
 import { buildMoveModalUrl, buildPermissionsModalUrl, buildShareModalUrl } from '@/lib/modalRoutes';
 import { unwrapStorage } from '@/lib/shellStorage';
 import {
@@ -513,19 +514,20 @@ export function FileManager() {
     }
     const list = Array.isArray(files) ? files : Array.from(files);
     setError(null);
-    for (const file of list) {
-      const path = joinPath(destPrefix, file.name);
-      setBusyName(path);
-      try {
-        unwrapStorage(await shellui.storage.from(bucket).upload(path, file, { upsert: true }));
-      } catch (err) {
-        handleApiError(err);
-        break;
-      }
+    try {
+      const result = await uploadAcceptedFiles(bucket, destPrefix, list, (path) =>
+        setBusyName(path),
+      );
+      setBusyName(null);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      if (result.uploaded > 0) await loadObjects();
+      if (result.rejected) setError(t('invalidFileName'));
+    } catch (err) {
+      setBusyName(null);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      handleApiError(err);
+      await loadObjects();
     }
-    setBusyName(null);
-    if (fileInputRef.current) fileInputRef.current.value = '';
-    await loadObjects();
   }
 
   async function moveItemsToPrefix(payloads: DragItemPayload[], destPrefix: string) {
