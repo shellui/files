@@ -225,6 +225,90 @@ describe('FileManager apps sidebar', () => {
     expect(actionLabels).not.toContain('Move to folder');
   });
 
+  it('opens a member personal folder with prefix=users/7', async () => {
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/storage/v1/apps')) {
+        return jsonResponse([
+          {
+            app_id: 'notes',
+            app_name: 'Notes',
+            total_bytes: 512,
+            object_count: 1,
+          },
+        ]);
+      }
+      if (url.includes('/storage/v1/apps/notes/browse') && !url.includes('prefix=')) {
+        return jsonResponse({
+          prefix: '',
+          entries: [
+            { name: 'company', path: 'company', type: 'folder' },
+            { name: '7', path: 'users/7', type: 'folder' },
+          ],
+        });
+      }
+      if (url.includes('/storage/v1/apps/notes/browse') && url.includes('prefix=users%2F7')) {
+        return jsonResponse({
+          prefix: 'users/7',
+          entries: [
+            {
+              name: 'mine.txt',
+              path: 'users/7/files/mine.txt',
+              type: 'file',
+              size: 4,
+              mime_type: 'text/plain',
+            },
+          ],
+        });
+      }
+      if (url.includes('/storage/v1/apps/notes/browse') && url.includes('prefix=users/7')) {
+        return jsonResponse({
+          prefix: 'users/7',
+          entries: [
+            {
+              name: 'mine.txt',
+              path: 'users/7/files/mine.txt',
+              type: 'file',
+              size: 4,
+              mime_type: 'text/plain',
+            },
+          ],
+        });
+      }
+      return jsonResponse({ message: `unexpected ${url}` }, 500);
+    });
+
+    const rendered = await renderManager('/company');
+    root = rendered.root;
+    await waitForText(rendered.container, 'Notes');
+
+    const notesButton = Array.from(rendered.container.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('Notes'),
+    );
+    expect(notesButton).toBeTruthy();
+    await act(async () => {
+      notesButton!.click();
+    });
+    await waitForText(rendered.container, '7');
+
+    const personalFolder = Array.from(rendered.container.querySelectorAll('button')).find(
+      (button) => button.textContent === '7',
+    );
+    expect(personalFolder).toBeTruthy();
+    await act(async () => {
+      personalFolder!.click();
+    });
+    await waitForText(rendered.container, 'mine.txt');
+
+    const browseCalls = fetchMock.mock.calls
+      .map((call) => String(call[0]))
+      .filter((url) => url.includes('/storage/v1/apps/notes/browse'));
+    expect(
+      browseCalls.some((url) => url.includes('prefix=users%2F7') || url.includes('prefix=users/7')),
+    ).toBe(true);
+    expect(browseCalls.some((url) => /[?&]prefix=7(?:&|$)/.test(url))).toBe(false);
+  });
+
   it('hides the Apps group when /storage/v1/apps is empty', async () => {
     fetchMock.mockResolvedValue(jsonResponse([]));
     const rendered = await renderManager('/company');

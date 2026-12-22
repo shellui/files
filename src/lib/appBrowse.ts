@@ -90,6 +90,7 @@ export function appBrowseEntryToItem(entry: AppBrowseEntry): StorageListItem {
     return {
       id: null,
       name: entry.name,
+      path: entry.path || undefined,
       metadata: null,
     };
   }
@@ -105,6 +106,10 @@ export function appBrowseEntryToItem(entry: AppBrowseEntry): StorageListItem {
   };
 }
 
-export function appBrowseItemPath(prefix: string, item: Pick<StorageListItem, 'name'>): string {
-  return joinPath(prefix, item.name);
+export function appBrowseItemPath(
+  prefix: string,
+  item: Pick<StorageListItem, 'name' | 'path'>,
+): string {
+  const carried = item.path?.trim();
+  return carried || joinPath(prefix, item.name);
 }

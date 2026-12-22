@@ -26,6 +26,7 @@ import { useShelluiAccessSession } from '@/hooks/useShelluiAccessToken';
 import { accessLabelKey } from '@/lib/accessLabel';
 import {
   appBrowseEntryToItem,
+  appBrowseItemPath,
   appBucketLabel,
   appViewerBucket,
   buildAppBrowsePath,
@@ -969,7 +970,7 @@ export function FileManager() {
   async function openFolder(item: StorageListItem) {
     if (!isFolderItem(item)) return;
     if (appId) {
-      goToApp(appId, joinPath(prefix, item.name));
+      goToApp(appId, appBrowseItemPath(prefix, item));
       return;
     }
     if (!bucket) return;

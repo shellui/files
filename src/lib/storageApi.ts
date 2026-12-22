@@ -31,6 +31,8 @@ export type StorageListItem = {
   name: string;
   bucket_id?: string;
   folder_id?: string | null;
+  /** Full browse path when it differs from `prefix/name` (app member folders). */
+  path?: string;
   metadata: {
     size?: number;
     mimetype?: string;
@@ -67,8 +69,6 @@ export type AppBrowseListing = {
   prefix: string;
   entries: AppBrowseEntry[];
 };
-
-export type AppClearScope = 'me' | 'company' | 'all';
 
 export type GrantSubjectType = 'user' | 'group' | 'company';
 export type GrantResourceType = 'bucket' | 'folder' | 'object';
@@ -515,20 +515,5 @@ export async function downloadAppBrowseFile(
   return requestBlob(
     `/storage/v1/apps/${encodedAppId(appId)}/browse/${encodedBrowsePath(path)}`,
     token,
-  );
-}
-
-export async function clearAppData(
-  token: string,
-  appId: string,
-  scope: AppClearScope,
-): Promise<{ deleted: number; scope: string }> {
-  return request<{ deleted: number; scope: string }>(
-    `/storage/v1/apps/${encodedAppId(appId)}/clear`,
-    token,
-    {
-      method: 'POST',
-      body: JSON.stringify({ scope }),
-    },
   );
 }

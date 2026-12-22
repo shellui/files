@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   appBrowseEntryToItem,
+  appBrowseItemPath,
   appBucketLabel,
   appViewerBucket,
   buildAppBrowsePath,
@@ -35,8 +36,17 @@ describe('app browse routes', () => {
     expect(appBrowseEntryToItem({ name: 'company', path: 'company', type: 'folder' })).toEqual({
       id: null,
       name: 'company',
+      path: 'company',
       metadata: null,
     });
+    expect(appBrowseEntryToItem({ name: '7', path: 'users/7', type: 'folder' })).toEqual({
+      id: null,
+      name: '7',
+      path: 'users/7',
+      metadata: null,
+    });
+    expect(appBrowseItemPath('', { name: '7', path: 'users/7' })).toBe('users/7');
+    expect(appBrowseItemPath('', { name: '7' })).toBe('7');
     expect(
       appBrowseEntryToItem({
         name: 'readme.txt',

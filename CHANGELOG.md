@@ -23,7 +23,7 @@ See for sample https://raw.githubusercontent.com/favoloso/conventional-changelog
 
 ### Added
 
-- **App storage:** Locations lists an Apps group when `GET /storage/v1/apps` returns buckets. Open an app to browse `company/` and `users/` read-only, then preview or download a visible file. Upload, new folder, rename, move, share, and delete stay off in that view. An empty list or a 404 from older storage-service builds hides the group.
+- **App storage:** Locations lists an Apps group when `GET /storage/v1/apps` returns buckets. Open an app to browse `company/` and `users/` read-only, then preview or download a visible file. A member opens their personal folder at `users/{id}`. Upload, new folder, rename, move, share, and delete stay off in that view. An empty list or a 404 from older storage-service builds hides the group.
 
 ### Security
 
