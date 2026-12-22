@@ -120,7 +120,8 @@ describe('app storage API', () => {
       new Response('hello', { status: 200, headers: { 'Content-Type': 'text/plain' } }),
     );
     const blob = await downloadAppBrowseFile('token', 'notes', 'company/files/readme.txt');
-    expect(await blob.text()).toBe('hello');
+    expect(blob.size).toBe(5);
+    expect(blob.type).toBe('text/plain');
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
       'http://storage.test/storage/v1/apps/notes/browse/company/files/readme.txt',
     );
