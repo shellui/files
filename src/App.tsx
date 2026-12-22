@@ -42,6 +42,14 @@ export function App() {
         element={<FileManager />}
       />
       <Route
+        path="/apps"
+        element={<FileManager />}
+      />
+      <Route
+        path="/apps/*"
+        element={<FileManager />}
+      />
+      <Route
         path="/:bucket"
         element={<FileManager />}
       />

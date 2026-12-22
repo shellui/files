@@ -3,10 +3,13 @@ import { useTranslation } from 'react-i18next';
 import { Loader2 } from 'lucide-react';
 import { FileViewer, type ViewerTarget } from '@/components/FileViewer';
 import { useShelluiAccessSession } from '@/hooks/useShelluiAccessToken';
+import { appBrowseEntryToItem, parseAppViewerBucket } from '@/lib/appBrowse';
 import { joinPath } from '@/lib/format';
 import { closeAppDrawer } from '@/lib/modalRoutes';
 import { unwrapStorage } from '@/lib/shellStorage';
 import {
+  browseAppBucket,
+  downloadAppBrowseFile,
   isStorageAccessDenied,
   isStorageAuthError,
   resolveStorageError,
@@ -59,9 +62,14 @@ export function ViewerPage() {
       setError(null);
       setAuthFailed(false);
       try {
-        const items = unwrapStorage(
-          await shellui.storage.from(route.bucket).list(prefix, { limit: 200 }),
-        ) as StorageListItem[];
+        const appId = parseAppViewerBucket(route.bucket);
+        const items = appId
+          ? (await browseAppBucket(token, appId, prefix)).entries
+              .filter((entry) => entry.type === 'file')
+              .map(appBrowseEntryToItem)
+          : (unwrapStorage(
+              await shellui.storage.from(route.bucket).list(prefix, { limit: 200 }),
+            ) as StorageListItem[]);
         if (cancelled) return;
         const next = items
           .filter((item) => item.id != null)
@@ -165,6 +173,8 @@ export function ViewerPage() {
 
   if (!target) return null;
 
+  const appId = parseAppViewerBucket(route.bucket);
+
   return (
     <FileViewer
       bucket={route.bucket}
@@ -173,6 +183,7 @@ export function ViewerPage() {
       onClose={handleClose}
       onNavigate={handleNavigate}
       variant="embedded"
+      loadBlob={appId && token ? (path) => downloadAppBrowseFile(token, appId, path) : undefined}
     />
   );
 }

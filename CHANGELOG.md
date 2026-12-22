@@ -21,6 +21,10 @@ See for sample https://raw.githubusercontent.com/favoloso/conventional-changelog
 
 ## [Unreleased]
 
+### Added
+
+- **App storage:** Locations lists an Apps group when `GET /storage/v1/apps` returns buckets. Open an app to browse `company/` and `users/` read-only, then preview or download a visible file. Upload, new folder, rename, move, share, and delete stay off in that view. An empty list or a 404 from older storage-service builds hides the group.
+
 ### Security
 
 - **Parent origin:** `shellui.init()` runs only when the parent origin is allowlisted. The published host allows `https://admin.shellui.com`, `https://dashboard.shellui.com`, and `https://playground.shellui.com`. The Docker image also allows exact `FRAME_ANCESTORS` origins. A missing or unknown parent shows the standalone notice.
