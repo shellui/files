@@ -7,6 +7,7 @@ Shellui file manager - a small React app embedded in the **administration** ifra
 ## Features
 
 - **Company files** - one system bucket per company (`company`), plus optional read-only connector mounts
+- **App storage** - Locations shows an Apps group for per-app buckets from `GET /storage/v1/apps`. Browse is read-only via `GET /storage/v1/apps/{app_id}/browse`. A 404 from older storage-service builds hides the group.
 - Nested folders, upload / download / rename / delete (gated by `access.can_write`)
 - **Path access grants** - manage folder/file permissions (allow/deny for users or the whole company)
 - **Public share links** - capability URLs with expiry and/or download limits; anonymous redeem on storage-service

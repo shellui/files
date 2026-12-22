@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { shellui } from '@shellui/sdk';
 import {
   ChevronRight,
@@ -25,6 +25,15 @@ import { useFileSelection } from '@/hooks/useFileSelection';
 import { useShelluiAccessSession } from '@/hooks/useShelluiAccessToken';
 import { accessLabelKey } from '@/lib/accessLabel';
 import {
+  appBrowseEntryToItem,
+  appBrowseItemPath,
+  appBucketLabel,
+  appViewerBucket,
+  buildAppBrowsePath,
+  isAppsBrowsePath,
+  parseAppBrowsePath,
+} from '@/lib/appBrowse';
+import {
   canMoveAnyToPrefix,
   canMoveToPrefix,
   dropTargetKey,
@@ -45,14 +54,18 @@ import {
 } from '@/lib/browseRoute';
 import { isFolderItem, toDragPayload } from '@/lib/fileSelection';
 import { subscribeFilesListChanged } from '@/lib/filesEvents';
-import { isValidFileName, isValidFolderName, joinPath } from '@/lib/format';
+import { formatBytes, isValidFileName, isValidFolderName, joinPath } from '@/lib/format';
 import { uploadAcceptedFiles } from '@/lib/uploadFiles';
 import { buildMoveModalUrl, buildPermissionsModalUrl, buildShareModalUrl } from '@/lib/modalRoutes';
 import { unwrapStorage } from '@/lib/shellStorage';
 import {
+  browseAppBucket,
+  downloadAppBrowseFile,
   isStorageAuthError,
+  listAppBuckets,
   pickDefaultBucket,
   resolveStorageError,
+  type AppBucket,
   type Bucket,
   type StorageListItem,
 } from '@/lib/storageApi';
@@ -62,12 +75,17 @@ export function FileManager() {
   const { t } = useTranslation();
   const { token, sessionExpired } = useShelluiAccessSession();
   const navigate = useNavigate();
+  const location = useLocation();
   const params = useParams();
-  const bucket = params.bucket ?? '';
-  const { folderId: folderIdFromRoute, legacyPath } = parseBrowseRest(params['*']);
+  const onAppsRoute = isAppsBrowsePath(location.pathname);
+  const bucket = onAppsRoute ? '' : (params.bucket ?? '');
+  const { folderId: folderIdFromRoute, legacyPath } = parseBrowseRest(
+    onAppsRoute ? undefined : params['*'],
+  );
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [buckets, setBuckets] = useState<Bucket[]>([]);
+  const [appBuckets, setAppBuckets] = useState<AppBucket[]>([]);
   const [bucketsLoading, setBucketsLoading] = useState(false);
   /** Storage list prefix resolved from the folder id in the URL. */
   const [prefix, setPrefix] = useState('');
@@ -89,24 +107,46 @@ export function FileManager() {
 
   const HOVER_OPEN_MS = 700;
 
-  const selection = useFileSelection({
-    items,
-    listingKey: `${bucket}\0${prefix}`,
-    mode: 'multiple',
-  });
-
   const selectedBucket = useMemo(
     () => buckets.find((b) => b.name === bucket) ?? null,
     [buckets, bucket],
   );
 
-  const canWrite = selectedBucket?.access?.can_write !== false;
-  const grantsEnabled = selectedBucket?.access?.grants_enabled === true;
-  const shareable = selectedBucket?.access?.shareable === true && canWrite;
-  const showLocations = buckets.length > 1;
+  const appRoute = useMemo(
+    () =>
+      onAppsRoute
+        ? parseAppBrowsePath(
+            location.pathname,
+            appBuckets.map((app) => app.app_id),
+          )
+        : null,
+    [onAppsRoute, location.pathname, appBuckets],
+  );
+  const appId = appRoute?.appId ?? '';
+  const inApp = Boolean(appId);
+  const selectedApp = useMemo(
+    () => appBuckets.find((app) => app.app_id === appId) ?? null,
+    [appBuckets, appId],
+  );
+  const locationOpen = Boolean(bucket || inApp);
+
+  const selection = useFileSelection({
+    items,
+    listingKey: `${appId || bucket}\0${prefix}`,
+    mode: 'multiple',
+  });
+
+  const canWrite = inApp ? false : selectedBucket?.access?.can_write !== false;
+  const grantsEnabled = !inApp && selectedBucket?.access?.grants_enabled === true;
+  const shareable = !inApp && selectedBucket?.access?.shareable === true && canWrite;
+  const showLocations = buckets.length > 1 || appBuckets.length > 0 || inApp;
 
   const crumbs = useMemo(() => {
-    const rootLabel = selectedBucket?.display_name || bucket || t('pathRoot');
+    const rootLabel = inApp
+      ? selectedApp
+        ? appBucketLabel(selectedApp)
+        : appId || t('pathRoot')
+      : selectedBucket?.display_name || bucket || t('pathRoot');
     const parts = prefix.split('/').filter(Boolean);
     const out: { label: string; path: string }[] = [{ label: rootLabel, path: '' }];
     let acc = '';
@@ -115,10 +155,11 @@ export function FileManager() {
       out.push({ label: part, path: acc });
     }
     return out;
-  }, [bucket, prefix, selectedBucket, t]);
+  }, [appId, bucket, inApp, prefix, selectedApp, selectedBucket, t]);
 
   const clearSessionData = useCallback(() => {
     setBuckets([]);
+    setAppBuckets([]);
     setItems([]);
   }, []);
 
@@ -126,6 +167,16 @@ export function FileManager() {
     (nextBucket: string, nextFolderId: string | null, replace = false) => {
       if (!nextBucket) return;
       const to = buildBrowsePath(nextBucket, nextFolderId);
+      if (window.location.pathname === to) return;
+      navigate(to, { replace });
+    },
+    [navigate],
+  );
+
+  const goToApp = useCallback(
+    (nextAppId: string, nextPrefix = '', replace = false) => {
+      if (!nextAppId) return;
+      const to = buildAppBrowsePath(nextAppId, nextPrefix);
       if (window.location.pathname === to) return;
       navigate(to, { replace });
     },
@@ -172,6 +223,7 @@ export function FileManager() {
   const loadBuckets = useCallback(async () => {
     if (!token) {
       setBuckets([]);
+      setAppBuckets([]);
       setBucketsLoading(false);
       return;
     }
@@ -179,6 +231,26 @@ export function FileManager() {
     try {
       const list = unwrapStorage(await shellui.storage.listBuckets()) as Bucket[];
       setBuckets(list);
+
+      let apps: AppBucket[] = [];
+      try {
+        apps = await listAppBuckets(token);
+      } catch (err) {
+        if (isStorageAuthError(err)) throw err;
+        apps = [];
+      }
+      setAppBuckets(apps);
+
+      if (onAppsRoute) {
+        const parsed = parseAppBrowsePath(
+          location.pathname,
+          apps.map((app) => app.app_id),
+        );
+        if (parsed && apps.some((app) => app.app_id === parsed.appId)) {
+          setError(null);
+          return;
+        }
+      }
 
       if (bucket && list.some((b) => b.name === bucket)) {
         setError(null);
@@ -195,11 +267,11 @@ export function FileManager() {
     } finally {
       setBucketsLoading(false);
     }
-  }, [token, bucket, goTo, handleApiError]);
+  }, [token, bucket, goTo, handleApiError, onAppsRoute, location.pathname]);
 
   // Migrate legacy query / path URLs → `/{bucket}/{folderId}`.
   useEffect(() => {
-    if (!token) return;
+    if (!token || onAppsRoute) return;
     let cancelled = false;
 
     async function migrateLegacy() {
@@ -227,11 +299,24 @@ export function FileManager() {
     return () => {
       cancelled = true;
     };
-  }, [token, bucket, legacyPath, goTo]);
+  }, [token, bucket, legacyPath, goTo, onAppsRoute]);
 
   // Resolve folder id → storage prefix for listing.
   useEffect(() => {
-    if (!token || !bucket) {
+    if (!token) {
+      setLocationReady(false);
+      return;
+    }
+    if (onAppsRoute) {
+      if (!appId) {
+        setLocationReady(false);
+        return;
+      }
+      setPrefix(appRoute?.prefix ?? '');
+      setLocationReady(true);
+      return;
+    }
+    if (!bucket) {
       setLocationReady(false);
       return;
     }
@@ -286,16 +371,31 @@ export function FileManager() {
     return () => {
       cancelled = true;
     };
-  }, [token, bucket, folderIdFromRoute, legacyPath, goTo, handleApiError]);
+  }, [
+    token,
+    bucket,
+    folderIdFromRoute,
+    legacyPath,
+    goTo,
+    handleApiError,
+    onAppsRoute,
+    appId,
+    appRoute?.prefix,
+  ]);
 
   const loadObjects = useCallback(async () => {
-    if (!token || !bucket || !locationReady) {
+    if (!token || !locationReady || (!bucket && !appId)) {
       setItems([]);
       return;
     }
     setLoading(true);
     setError(null);
     try {
+      if (appId) {
+        const listing = await browseAppBucket(token, appId, prefix);
+        setItems(listing.entries.map(appBrowseEntryToItem));
+        return;
+      }
       const list = unwrapStorage(
         await shellui.storage.from(bucket).list(prefix, { limit: 200 }),
       ) as StorageListItem[];
@@ -306,11 +406,11 @@ export function FileManager() {
     } finally {
       setLoading(false);
     }
-  }, [token, bucket, prefix, locationReady, handleApiError]);
+  }, [token, bucket, appId, prefix, locationReady, handleApiError]);
 
   /** Refresh listing without the full-page loading flash (e.g. after access edits). */
   const refreshObjectsQuietly = useCallback(async () => {
-    if (!token || !bucket || !locationReady) return;
+    if (!token || !bucket || !locationReady || appId) return;
     try {
       const list = unwrapStorage(
         await shellui.storage.from(bucket).list(prefix, { limit: 200 }),
@@ -320,7 +420,7 @@ export function FileManager() {
       handleApiError(err);
       if (isStorageAuthError(err)) setItems([]);
     }
-  }, [token, bucket, prefix, locationReady, handleApiError]);
+  }, [token, bucket, appId, prefix, locationReady, handleApiError]);
 
   useEffect(() => {
     if (!token) {
@@ -373,7 +473,7 @@ export function FileManager() {
       hoverNavTimerRef.current = null;
     }
     hoverNavPathRef.current = null;
-  }, [bucket]);
+  }, [bucket, appId]);
 
   useEffect(() => {
     return () => {
@@ -843,12 +943,14 @@ export function FileManager() {
   }
 
   async function handleDownload(item: StorageListItem) {
-    if (!token || !bucket || item.id == null) return;
+    if (!token || item.id == null || (!bucket && !appId)) return;
     const path = joinPath(prefix, item.name);
     setBusyName(path);
     setError(null);
     try {
-      const blob = unwrapStorage(await shellui.storage.from(bucket).download(path));
+      const blob = appId
+        ? await downloadAppBrowseFile(token, appId, path)
+        : unwrapStorage(await shellui.storage.from(bucket).download(path));
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -866,7 +968,12 @@ export function FileManager() {
   }
 
   async function openFolder(item: StorageListItem) {
-    if (!bucket || !isFolderItem(item)) return;
+    if (!isFolderItem(item)) return;
+    if (appId) {
+      goToApp(appId, appBrowseItemPath(prefix, item));
+      return;
+    }
+    if (!bucket) return;
     if (item.folder_id && isBrowseFolderId(item.folder_id)) {
       goTo(bucket, item.folder_id);
       return;
@@ -875,10 +982,11 @@ export function FileManager() {
   }
 
   function openViewer(item: StorageListItem) {
-    if (item.id == null || !bucket) return;
+    if (item.id == null || (!bucket && !appId)) return;
     const path = joinPath(prefix, item.name);
-    const url = buildViewerModalUrl(bucket, path);
-    const hash = `#/viewer?${new URLSearchParams({ bucket, path }).toString()}`;
+    const viewerBucket = appId ? appViewerBucket(appId) : bucket;
+    const url = buildViewerModalUrl(viewerBucket, path);
+    const hash = `#/viewer?${new URLSearchParams({ bucket: viewerBucket, path }).toString()}`;
     if (typeof window !== 'undefined' && window.parent !== window) {
       // Pass via a variable: published @shellui/sdk OpenDrawerOptions (GitHub main)
       // does not yet declare showCloseButton; newer hosts still honor it at runtime.
@@ -1042,7 +1150,7 @@ export function FileManager() {
             type="button"
             className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-3 py-1.5 text-sm hover:bg-accent"
             onClick={() => void loadObjects()}
-            disabled={loading}
+            disabled={loading || !locationOpen}
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
             {t('refresh')}
@@ -1051,7 +1159,7 @@ export function FileManager() {
             type="button"
             className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-3 py-1.5 text-sm hover:bg-accent disabled:opacity-50"
             onClick={() => setCreatingFolder((v) => !v)}
-            disabled={!bucket || !canWrite}
+            disabled={!locationOpen || !canWrite}
             title={!canWrite ? t('readOnlyLocation') : undefined}
           >
             <FolderPlus className="h-3.5 w-3.5" />
@@ -1061,7 +1169,7 @@ export function FileManager() {
             type="button"
             className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:opacity-50"
             onClick={() => fileInputRef.current?.click()}
-            disabled={!bucket || !canWrite}
+            disabled={!locationOpen || !canWrite}
             title={!canWrite ? t('readOnlyLocation') : undefined}
           >
             <Upload className="h-3.5 w-3.5" />
@@ -1117,9 +1225,9 @@ export function FileManager() {
         </div>
       ) : null}
 
-      {!canWrite && bucket ? (
+      {!canWrite && locationOpen ? (
         <div className="border-b border-border bg-muted/40 px-4 py-2 text-xs text-muted-foreground">
-          {t('readOnlyLocation')}
+          {inApp ? t('readOnlyAppStorage') : t('readOnlyLocation')}
         </div>
       ) : null}
 
@@ -1135,7 +1243,7 @@ export function FileManager() {
                   <button
                     type="button"
                     className={`w-full rounded-md px-2 py-1.5 text-left ${
-                      bucket === b.name
+                      !inApp && bucket === b.name
                         ? 'bg-accent font-medium text-accent-foreground'
                         : 'hover:bg-muted'
                     }`}
@@ -1149,6 +1257,36 @@ export function FileManager() {
                 </li>
               ))}
             </ul>
+            {appBuckets.length > 0 ? (
+              <div className="mt-4">
+                <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  {t('apps')}
+                </div>
+                <ul className="space-y-1">
+                  {appBuckets.map((app) => (
+                    <li key={app.app_id}>
+                      <button
+                        type="button"
+                        className={`w-full rounded-md px-2 py-1.5 text-left ${
+                          appId === app.app_id
+                            ? 'bg-accent font-medium text-accent-foreground'
+                            : 'hover:bg-muted'
+                        }`}
+                        onClick={() => goToApp(app.app_id)}
+                      >
+                        <span className="block truncate text-sm">{appBucketLabel(app)}</span>
+                        <span className="mt-0.5 block text-[11px] font-normal text-muted-foreground">
+                          {t('appStorageUsage', {
+                            size: formatBytes(app.total_bytes),
+                            count: app.object_count ?? 0,
+                          })}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
           </aside>
         ) : null}
 
@@ -1184,6 +1322,10 @@ export function FileManager() {
                         index === crumbs.length - 1 ? 'font-medium' : 'text-muted-foreground'
                       } ${crumbActive ? dropHighlightClass : ''}`}
                       onClick={() => {
+                        if (appId) {
+                          goToApp(appId, crumb.path);
+                          return;
+                        }
                         if (!crumb.path) {
                           goTo(bucket, null);
                           return;
@@ -1218,6 +1360,10 @@ export function FileManager() {
                     grantsEnabled ? () => openPermissionsFor(selection.selectedItems) : undefined
                   }
                 />
+              ) : inApp ? (
+                <span className="rounded-full border border-border px-2 py-0.5 text-[11px] text-muted-foreground">
+                  {t('appStorage')}
+                </span>
               ) : selectedBucket?.access ? (
                 <span
                   className="rounded-full border border-border px-2 py-0.5 text-[11px] text-muted-foreground"
@@ -1248,9 +1394,9 @@ export function FileManager() {
                 />
                 {t('loading')}
               </div>
-            ) : !bucket && !error ? (
+            ) : !locationOpen && !error ? (
               <p className="p-4 text-sm text-muted-foreground">{t('emptyBuckets')}</p>
-            ) : bucket ? (
+            ) : locationOpen ? (
               <FileList
                 items={items}
                 prefix={prefix}
@@ -1260,6 +1406,7 @@ export function FileManager() {
                 busyName={busyName}
                 renamingName={renamingName}
                 renamingIsFolder={renamingIsFolder}
+                columns={inApp ? { access: false } : undefined}
                 accessFallbackAudience={selectedBucket?.access?.audience}
                 accessFallbackDescription={selectedBucket?.access?.description}
                 empty={

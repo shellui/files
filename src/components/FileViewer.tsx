@@ -43,6 +43,8 @@ type FileViewerProps = {
   onNavigate: (target: ViewerTarget) => void;
   /** `overlay` = in-app fullscreen; `embedded` = fill Shellui drawer iframe */
   variant?: 'overlay' | 'embedded';
+  /** Override the default SDK download (used for read-only app storage). */
+  loadBlob?: (path: string) => Promise<Blob>;
 };
 
 function kindLabel(kind: ViewerKind, t: (key: string) => string): string {
@@ -73,7 +75,15 @@ export function FileViewer({
   onClose,
   onNavigate,
   variant = 'overlay',
+  loadBlob,
 }: FileViewerProps) {
+  const downloadBlob = useCallback(
+    async (path: string) => {
+      if (loadBlob) return loadBlob(path);
+      return unwrapStorage(await shellui.storage.from(bucket).download(path));
+    },
+    [bucket, loadBlob],
+  );
   const { t } = useTranslation();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -135,7 +145,7 @@ export function FileViewer({
       }
 
       try {
-        const blob = unwrapStorage(await shellui.storage.from(bucket).download(target.path));
+        const blob = await downloadBlob(target.path);
         if (cancelled) return;
         const mime = previewMime(blob.type, listedMime);
         setResolvedMime(mime);
@@ -188,6 +198,7 @@ export function FileViewer({
     };
   }, [
     bucket,
+    downloadBlob,
     target.path,
     target.item.metadata?.mimetype,
     target.item.metadata?.size,
@@ -199,7 +210,7 @@ export function FileViewer({
     if (authFailed) return;
     setDownloading(true);
     try {
-      const blob = unwrapStorage(await shellui.storage.from(bucket).download(target.path));
+      const blob = await downloadBlob(target.path);
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -223,7 +234,7 @@ export function FileViewer({
     } finally {
       setDownloading(false);
     }
-  }, [authFailed, bucket, target.path, target.item.name, t]);
+  }, [authFailed, downloadBlob, target.path, target.item.name, t]);
 
   const markdownHtml = useMemo(() => {
     if (kind !== 'markdown' || textContent == null) return null;

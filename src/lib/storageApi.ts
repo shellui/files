@@ -31,6 +31,8 @@ export type StorageListItem = {
   name: string;
   bucket_id?: string;
   folder_id?: string | null;
+  /** Full browse path when it differs from `prefix/name` (app member folders). */
+  path?: string;
   metadata: {
     size?: number;
     mimetype?: string;
@@ -39,6 +41,33 @@ export type StorageListItem = {
   updated_at?: string | null;
   created_at?: string | null;
   access?: BucketAccess;
+};
+
+export type AppBucket = {
+  app_id: string;
+  app_name?: string;
+  bucket_name?: string;
+  company_bytes?: number;
+  user_bytes?: number;
+  total_bytes?: number;
+  object_count?: number;
+  all_users_bytes?: number;
+  updated_at?: string;
+};
+
+export type AppBrowseEntry = {
+  name: string;
+  path: string;
+  type: 'folder' | 'file';
+  size?: number;
+  etag?: string;
+  mime_type?: string;
+  updated_at?: string;
+};
+
+export type AppBrowseListing = {
+  prefix: string;
+  entries: AppBrowseEntry[];
 };
 
 export type GrantSubjectType = 'user' | 'group' | 'company';
@@ -214,6 +243,120 @@ async function request<T>(path: string, token: string, init: RequestInit = {}): 
   return undefined as T;
 }
 
+async function requestBlob(path: string, token: string): Promise<Blob> {
+  const headers = new Headers();
+  headers.set('Authorization', `Bearer ${token}`);
+  const response = await fetch(`${storageBaseUrl()}${path}`, { headers });
+  if (!response.ok) {
+    throw await parseError(response);
+  }
+  return await response.blob();
+}
+
+function encodedAppId(appId: string): string {
+  return appId
+    .split('/')
+    .filter(Boolean)
+    .map((part) => encodeURIComponent(part))
+    .join('/');
+}
+
+function encodedBrowsePath(path: string): string {
+  return path
+    .split('/')
+    .filter(Boolean)
+    .map((part) => encodeURIComponent(part))
+    .join('/');
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function asNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+function asString(value: unknown): string | undefined {
+  return typeof value === 'string' ? value : undefined;
+}
+
+function normalizeAppBucket(raw: unknown): AppBucket | null {
+  const row = asRecord(raw);
+  if (!row) return null;
+  const appId = asString(row.app_id)?.trim() || '';
+  if (!appId) return null;
+  return {
+    app_id: appId,
+    app_name: asString(row.app_name) ?? asString(row.display_name) ?? asString(row.name),
+    bucket_name: asString(row.bucket_name),
+    company_bytes: asNumber(row.company_bytes),
+    user_bytes: asNumber(row.user_bytes),
+    total_bytes: asNumber(row.total_bytes),
+    object_count: asNumber(row.object_count),
+    all_users_bytes: asNumber(row.all_users_bytes),
+    updated_at: asString(row.updated_at),
+  };
+}
+
+function unwrapAppBucketList(body: unknown): AppBucket[] {
+  const rows = Array.isArray(body)
+    ? body
+    : Array.isArray(asRecord(body)?.apps)
+      ? (asRecord(body)!.apps as unknown[])
+      : Array.isArray(asRecord(body)?.results)
+        ? (asRecord(body)!.results as unknown[])
+        : [];
+  return rows.map(normalizeAppBucket).filter((row): row is AppBucket => row != null);
+}
+
+function normalizeBrowseEntry(raw: unknown): AppBrowseEntry | null {
+  const row = asRecord(raw);
+  if (!row) return null;
+  const name = asString(row.name)?.trim() || '';
+  if (!name) return null;
+  const typeRaw = asString(row.type) || (row.id == null && row.size == null ? 'folder' : 'file');
+  const type = typeRaw === 'folder' ? 'folder' : 'file';
+  const path = asString(row.path)?.trim() || name;
+  return {
+    name,
+    path,
+    type,
+    size: asNumber(row.size) ?? asNumber(asRecord(row.metadata)?.size),
+    etag: asString(row.etag),
+    mime_type:
+      asString(row.mime_type) ??
+      asString(row.mimetype) ??
+      asString(asRecord(row.metadata)?.mimetype),
+    updated_at: asString(row.updated_at) ?? asString(asRecord(row.metadata)?.lastModified),
+  };
+}
+
+function unwrapBrowseListing(body: unknown, prefix: string): AppBrowseListing {
+  if (Array.isArray(body)) {
+    return {
+      prefix,
+      entries: body.map(normalizeBrowseEntry).filter((row): row is AppBrowseEntry => row != null),
+    };
+  }
+  const record = asRecord(body);
+  const rows = Array.isArray(record?.entries)
+    ? record!.entries
+    : Array.isArray(record?.items)
+      ? record!.items
+      : Array.isArray(record?.objects)
+        ? record!.objects
+        : [];
+  return {
+    prefix: asString(record?.prefix) ?? prefix,
+    entries: (rows as unknown[])
+      .map(normalizeBrowseEntry)
+      .filter((row): row is AppBrowseEntry => row != null),
+  };
+}
+
 /** Absolute URL for a share link `path_url` (e.g. `/storage/v1/share/link/{token}`). */
 export function absoluteShareUrl(pathUrl: string): string {
   if (pathUrl.startsWith('http://') || pathUrl.startsWith('https://')) return pathUrl;
@@ -331,5 +474,46 @@ export async function revokeShareLink(token: string, shareToken: string): Promis
     `/storage/v1/share/link/${encodeURIComponent(shareToken)}`,
     token,
     { method: 'DELETE' },
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Per-app storage (read-only browse in Files)
+// ---------------------------------------------------------------------------
+
+/** List company app buckets. Older storage-service builds return 404; treat that as empty. */
+export async function listAppBuckets(token: string): Promise<AppBucket[]> {
+  try {
+    const body = await request<unknown>('/storage/v1/apps', token);
+    return unwrapAppBucketList(body);
+  } catch (err) {
+    if (err instanceof StorageApiError && err.status === 404) return [];
+    throw err;
+  }
+}
+
+export async function browseAppBucket(
+  token: string,
+  appId: string,
+  prefix = '',
+): Promise<AppBrowseListing> {
+  const query = new URLSearchParams();
+  if (prefix) query.set('prefix', prefix);
+  const qs = query.toString();
+  const body = await request<unknown>(
+    `/storage/v1/apps/${encodedAppId(appId)}/browse${qs ? `?${qs}` : ''}`,
+    token,
+  );
+  return unwrapBrowseListing(body, prefix);
+}
+
+export async function downloadAppBrowseFile(
+  token: string,
+  appId: string,
+  path: string,
+): Promise<Blob> {
+  return requestBlob(
+    `/storage/v1/apps/${encodedAppId(appId)}/browse/${encodedBrowsePath(path)}`,
+    token,
   );
 }
