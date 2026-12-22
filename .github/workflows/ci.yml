@@ -20,109 +20,79 @@ jobs:
     name: Quality
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout files app
-        uses: actions/checkout@v7
-        with:
-          path: files
-
-      # package.json uses file:../shellui/packages/sdk; Vite compiles SDK from source.
-      - name: Checkout shellui monorepo
-        uses: actions/checkout@v7
-        with:
-          repository: shellui/shellui
-          path: shellui
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Install pnpm
-        uses: pnpm/action-setup@v6
-        with:
-          package_json_file: files/package.json
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version-file: 'files/.nvmrc'
+          node-version-file: '.nvmrc'
           cache: 'pnpm'
-          cache-dependency-path: files/pnpm-lock.yaml
-
-      - name: Build @shellui/sdk
-        run: pnpm -C shellui install --frozen-lockfile && pnpm -C shellui run build:sdk
+          cache-dependency-path: pnpm-lock.yaml
 
       - name: Install dependencies
-        working-directory: files
         run: pnpm install --frozen-lockfile
 
       - name: Format
-        working-directory: files
         run: pnpm format:check
 
       - name: Typecheck
-        working-directory: files
         run: pnpm typecheck
 
       - name: Test
-        working-directory: files
         run: pnpm test
 
       - name: Build
-        working-directory: files
         run: pnpm build
 
   security:
     name: Security & hygiene
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout files app
-        uses: actions/checkout@v7
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
-          path: files
-
-      - name: Checkout shellui monorepo
-        uses: actions/checkout@v7
-        with:
-          repository: shellui/shellui
-          path: shellui
 
       - name: Secret scan (gitleaks)
         run: |
           set -euo pipefail
           version=8.28.0
+          checksum=a65b5253807a68ac0cafa4414031fd740aeb55f54fb7e55f386acb52e6a840eb
           install_dir="${RUNNER_TEMP}/gitleaks"
+          archive="${install_dir}/gitleaks_${version}_linux_x64.tar.gz"
           mkdir -p "${install_dir}"
           curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${version}/gitleaks_${version}_linux_x64.tar.gz" \
-            | tar -xz -C "${install_dir}" gitleaks
-          "${install_dir}/gitleaks" detect --source files --verbose --redact --exit-code 1
+            -o "${archive}"
+          echo "${checksum}  ${archive}" | sha256sum -c -
+          tar -xz -C "${install_dir}" -f "${archive}" gitleaks
+          "${install_dir}/gitleaks" detect --source . --verbose --redact --exit-code 1
 
       - name: Install pnpm
-        uses: pnpm/action-setup@v6
-        with:
-          package_json_file: files/package.json
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version-file: 'files/.nvmrc'
+          node-version-file: '.nvmrc'
           cache: 'pnpm'
-          cache-dependency-path: files/pnpm-lock.yaml
-
-      - name: Build @shellui/sdk
-        run: pnpm -C shellui install --frozen-lockfile && pnpm -C shellui run build:sdk
+          cache-dependency-path: pnpm-lock.yaml
 
       - name: Install dependencies
-        working-directory: files
         run: pnpm install --frozen-lockfile
 
       - name: Dependency vulnerabilities
-        working-directory: files
         run: pnpm audit --prod --audit-level high
 
       - name: Repo hygiene
-        working-directory: files
         run: |
           set -euo pipefail
 
           if git ls-files --error-unmatch .env >/dev/null 2>&1; then
-            echo '::error::.env is tracked by git — remove it from the repository'
+            echo '::error::.env is tracked by git. Remove it from the repository'
             exit 1
           fi
 
@@ -145,7 +115,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Build image
         run: docker build -t shellui-files:ci .
@@ -163,6 +133,8 @@ jobs:
           curl -fsS http://127.0.0.1:8080/health
           curl -fsS http://127.0.0.1:8080/some/deep/route | grep -q '<div id="root">'
           curl -fsSI http://127.0.0.1:8080/ | grep -qi "frame-ancestors https://dashboard.example.com https://admin.example.com"
+          curl -fsS http://127.0.0.1:8080/parent-origins.json | grep -q 'https://dashboard.example.com'
+          curl -fsS http://127.0.0.1:8080/parent-origins.json | grep -q 'https://admin.example.com'
           test "$(docker inspect -f '{{.Config.User}}' shellui-files:ci)" = "101"
           if docker run --rm -e FRAME_ANCESTORS='*' shellui-files:ci; then
             echo '::error::FRAME_ANCESTORS=* must be refused'
@@ -179,10 +151,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Link check (lychee)
-        uses: lycheeverse/lychee-action@v2
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2
         with:
           args: >-
             --config .lychee.toml
@@ -200,25 +172,25 @@ jobs:
       security-events: write
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@v4
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           languages: javascript-typescript
 
       - name: Autobuild
-        uses: github/codeql-action/autobuild@v4
+        uses: github/codeql-action/autobuild@915412ff23e8b7659517e607487dbeae018f2934 # v4
 
       - name: Analyze
-        uses: github/codeql-action/analyze@v4
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
 
   docker-image:
     name: Docker image
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Build image
         run: docker build -t shellui-files-test .

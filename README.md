@@ -39,7 +39,9 @@ Each release is published to Docker Hub as `shellui/files`: a static build on un
 docker run -p 8080:8080 -e FRAME_ANCESTORS="https://admin.shellui.com" shellui/files:latest
 ```
 
-`FRAME_ANCESTORS` lists the exact admin origins allowed to embed the app. A bare `*` is refused. The image holds no secrets and no region URLs.
+`FRAME_ANCESTORS` lists the exact origins allowed to embed the app. A bare `*` is refused. Those exact origins are also written to `/parent-origins.json`, which the app reads before `shellui.init()`. The image holds no secrets and no region URLs.
+
+On GitHub Pages the app allows `https://admin.shellui.com`, `https://dashboard.shellui.com`, and `https://playground.shellui.com`. Local `pnpm dev` also allows `http://localhost` and `http://127.0.0.1`. Any other parent shows the standalone notice.
 
 ## Documentation
 

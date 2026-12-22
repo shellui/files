@@ -1,6 +1,6 @@
 {
   "name": "shellui-files",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "Shellui file manager, embedded in the admin panel; file ops go through @shellui/sdk",
   "type": "module",
   "scripts": {

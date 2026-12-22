@@ -19,6 +19,18 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 See for sample https://raw.githubusercontent.com/favoloso/conventional-changelog-emoji/master/CHANGELOG.md
 -->
 
+## [0.4.0] - 2026-12-22
+
+### Added
+
+- **App storage:** Locations lists an Apps group when `GET /storage/v1/apps` returns buckets. Open an app to browse `company/` and `users/` read-only, then preview or download a visible file. A member opens their personal folder at `users/{id}`. Upload, new folder, rename, move, share, and delete stay off in that view. An empty list or a 404 from older storage-service builds hides the group.
+
+### Security
+
+- **Parent origin:** `shellui.init()` runs only when the parent origin is allowlisted. The published host allows `https://admin.shellui.com`, `https://dashboard.shellui.com`, and `https://playground.shellui.com`. The Docker image also allows exact `FRAME_ANCESTORS` origins. A missing or unknown parent shows the standalone notice.
+- **Upload names:** Upload skips a file name that rename already rejects, and shows the invalid file name message.
+- **CI:** Actions are pinned to commit SHAs. The gitleaks archive checksum is checked before the scan runs. CI installs `@shellui/sdk` from the registry and does not check out the shellui repository.
+
 ## [0.3.1] - 2026-12-01
 
 ### Security

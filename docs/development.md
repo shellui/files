@@ -7,6 +7,7 @@ Shellui file manager - a small React app embedded in the **administration** ifra
 ## Features
 
 - **Company files** - one system bucket per company (`company`), plus optional read-only connector mounts
+- **App storage** - Locations shows an Apps group for per-app buckets from `GET /storage/v1/apps`. Browse is read-only via `GET /storage/v1/apps/{app_id}/browse`. A 404 from older storage-service builds hides the group.
 - Nested folders, upload / download / rename / delete (gated by `access.can_write`)
 - **Path access grants** - manage folder/file permissions (allow/deny for users or the whole company)
 - **Public share links** - capability URLs with expiry and/or download limits; anonymous redeem on storage-service
@@ -110,9 +111,11 @@ docker run -p 8080:8080 -e FRAME_ANCESTORS="https://admin.shellui.com" shellui/f
 
 The image holds no secrets and no region-specific URLs. Identity, email, storage and hosting URLs come from the host shell config at runtime, so the same image works in every region.
 
-| Variable          | Required          | Description                                                                                                                                                                                                                                                               |
-| ----------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `FRAME_ANCESTORS` | Yes in production | Space-separated exact origins allowed to embed the app (the admin origins that open the file manager). Sets the `frame-ancestors` CSP header. Each entry must be `'self'` or an `http(s)` origin. A bare `*` is refused. When unset, only same-origin framing is allowed. |
+| Variable          | Required          | Description                                                                                                                                                                                                                                                                                                                                                                             |
+| ----------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FRAME_ANCESTORS` | Yes in production | Space-separated exact origins allowed to embed the app (the admin origins that open the file manager). Sets the `frame-ancestors` CSP header and `/parent-origins.json`. Each entry must be `'self'` or an `http(s)` origin. A bare `*` is refused. When unset, only same-origin framing is allowed. Wildcard hosts stay on the CSP header and are omitted from `/parent-origins.json`. |
+
+The app calls `shellui.init()` only for an allowlisted parent. The published host allows `https://admin.shellui.com`, `https://dashboard.shellui.com`, and `https://playground.shellui.com`. The container adds exact `FRAME_ANCESTORS` origins from `/parent-origins.json`. `pnpm dev` also allows `http://localhost` and `http://127.0.0.1`. A missing or unknown parent renders the standalone notice and does not call storage.
 
 Releases are published by `.github/workflows/publish.yml`. It needs the `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` repository secrets (a Read & Write token for the `shellui` namespace). A manual run only moves `latest` when it publishes the highest stable tag.
 

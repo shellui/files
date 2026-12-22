@@ -25,3 +25,16 @@ for entry in $ancestors; do
 done
 
 printf 'add_header Content-Security-Policy "frame-ancestors%s" always;\n' "$policy" > "$OUT"
+
+# Exact origins for the client allowlist. 'self' and wildcard hosts stay out of this file.
+json="["
+sep=""
+for entry in $ancestors; do
+  entry="${entry%/}"
+  case "$entry" in
+    "'self'"|*'*'*) continue ;;
+  esac
+  json="${json}${sep}\"${entry}\""
+  sep=","
+done
+printf '%s]\n' "$json" > /etc/nginx/snippets/parent-origins.json
